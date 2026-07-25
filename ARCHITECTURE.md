@@ -61,7 +61,7 @@ react-native/
 │   │   ├── CertificationsForm.jsx
 │   │   └── AchievementsForm.jsx
 │   ├── resume/
-│   │   └── ResumeWebView.jsx       # WebView-based resume preview
+│   │   └── ResumeWebView.jsx       # Renders resume HTML locally via WebView (no network needed)
 │   └── ui/
 │       ├── TemplateSelector.jsx    # Template picker modal
 │       └── ColorPicker.jsx         # Accent color picker modal
@@ -77,6 +77,7 @@ react-native/
 │       └── jobsSlice.js
 │
 ├── utils/
+│   ├── generateResumeHTML.js   # Converts resumeData → self-contained HTML (all 5 templates)
 │   └── storage.js              # expo-secure-store token helpers
 │
 ├── app.json                    # Expo config (bundle IDs, plugins, scheme)
@@ -162,7 +163,7 @@ Redux Toolkit with a single store. Active slices:
 
 ## Resume Builder (`builder/[resumeId].jsx`)
 
-The most complex screen. Key features:
+The most complex screen. Uses `StyleSheet.create` for all styles (not NativeWind). Key features:
 
 ### Auto-save
 On any `resumeData` state change, a 3-second debounced save fires:
@@ -173,21 +174,31 @@ api.put('/api/resumes/update', formData, { headers: { ..., 'Content-Type': 'mult
 ```
 
 ### Section Tabs
-8 sections: Personal, Summary, Experience, Education, Projects, Skills, Certs, Awards. Each maps to a form component. A visibility toggle bar appears below the tab bar for sections that support hide/show.
+8 sections: Personal, Summary, Experience, Education, Projects, Skills, Certs, Awards. Each maps to a form component. A visibility chip (Visible/Hidden) appears in the section header for sections that support hide/show.
 
-### AI Features (FAB)
-A purple Sparkles FAB in the bottom-right expands to:
-- **AI Prompt** → `POST /api/ai/custom-prompt` with `{ userPrompt, currentResumeData }`
-- **Job Needs** → `POST /api/ai/extract-job-requirements` with `{ jobDescription }`
+### AI Bottom Sheet
+Tapping the purple Sparkles button in the header opens a bottom sheet with:
+- **Section chips** — target a specific section or the whole resume
+- **Quick prompts** — 5 preset prompts to tap-to-fill
+- **Prompt input** — free-form text
+- Calls `POST /api/ai/custom-prompt` with `{ userPrompt, currentResumeData }`
+
+### Overflow Menu (MoreHorizontal)
+Bottom sheet with secondary actions:
+- Public/private toggle → `PUT /api/resumes/update` with `{ public: newValue }`
+- Share resume link → native `Share.share`
+- Accent color picker
+- Change template
+- Job requirements analysis → `POST /api/ai/extract-job-requirements`
+- Back to dashboard
 
 ### Preview Modal
-Opens `ResumeWebView` loading the public share URL `/view/:resumeId`. **Known limitation**: only works for resumes marked `public: true`. Private resumes return 404 from the public endpoint.
+Opens `ResumeWebView` passing `resumeData` directly. The component generates HTML locally via `generateResumeHTML` — no network call, works for all resumes regardless of public/private status.
 
 ### PDF Download
-Captures the WebView's HTML via `postMessage`, passes it to `expo-print`, then shares via `expo-sharing`.
-
-### Public/Private Toggle
-Globe/Lock icon in header. Calls `PUT /api/resumes/update` with `{ public: newValue }`.
+Calls `generateResumeHTML(resumeData)` directly, passes it to `expo-print`, then:
+- **Android**: uses `FileSystem.StorageAccessFramework` to save to a user-chosen folder
+- **iOS**: copies to `FileSystem.documentDirectory`, accessible in the Files app
 
 ---
 
@@ -223,7 +234,7 @@ Toolbar actions: Bold, Italic, Bullet list, Ordered list, Undo, Redo.
 
 ## Resume Preview (`ResumeWebView.jsx`)
 
-Loads `${API_BASE_URL}/view/${resumeId}` in a `react-native-webview`. Token is injected via `injectedJavaScriptBeforeContentLoaded` so it's available before the page's React code runs. Also exposes a `captureHTML()` method via `forwardRef` / `useImperativeHandle` for PDF capture.
+Takes a `resumeData` prop and renders it locally in a `react-native-webview` using `generateResumeHTML`. No network dependency — works for public and private resumes alike. The HTML is self-contained with Tailwind CDN and inline SVG icons.
 
 ---
 
@@ -291,9 +302,20 @@ See detailed section above.
 
 ---
 
+## `generateResumeHTML.js`
+
+Converts `resumeData` (the MongoDB document shape) into a complete self-contained HTML document string. Used by both `ResumeWebView` (preview) and `downloadPDF` (PDF generation). Supports all 5 templates: Classic, Modern, Minimal, MinimalImage, Compact. Uses Tailwind CDN Play for class resolution and inline SVG for icons (no external icon dependencies). Respects `sectionVisibility` flags.
+
+Key details:
+- Uses `data.accent_color` for theme color
+- Handles both `proj.title` and `proj.name` (form saves `title`, older data may have `name`)
+- Handles both `edu.field_of_study` and `edu.field`
+- Rich text fields (`professional_summary`, `experience[].description`, etc.) are injected as raw HTML — same format as Quill output from the web app
+
+---
+
 ## What's Not Implemented Yet
 
 - **Job Feed** — `jobsSlice` exists but no screen
 - **Applied tracker** — `applicationsSlice` exists, `applied.jsx` is a stub
-- **Resume preview for private resumes** — preview WebView only works when resume is set to public
 - **Offline support** — no caching layer
