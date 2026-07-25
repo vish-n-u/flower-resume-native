@@ -84,7 +84,7 @@ function classic(data, ac, sv) {
       ${data.project.map(proj => `
       <div class="project-item flex justify-between items-start border-l-3 border-gray-300 pl-6">
         <div>
-          <li class="text-[11pt] font-semibold text-gray-800">${esc(proj.name)}</li>
+          <li class="text-[11pt] font-semibold text-gray-800">${esc(proj.title || proj.name)}</li>
           ${proj.description ? `<div class="text-[11pt] text-gray-600 quill-content">${proj.description}</div>` : ''}
         </div>
       </div>`).join('')}
@@ -98,7 +98,7 @@ function classic(data, ac, sv) {
       ${data.education.map(edu => `
       <div class="education-item flex justify-between items-start">
         <div>
-          <h3 class="text-[11pt] font-semibold text-gray-900">${esc(edu.degree)}${edu.field ? ` in ${esc(edu.field)}` : ''}</h3>
+          <h3 class="text-[11pt] font-semibold text-gray-900">${esc(edu.degree)}${edu.field_of_study || edu.field ? ` in ${esc(edu.field_of_study || edu.field)}` : ''}</h3>
           <p class="text-[11pt] text-gray-700">${esc(edu.institution)}</p>
           ${edu.gpa ? `<p class="text-[11pt] text-gray-600">GPA: ${esc(edu.gpa)}</p>` : ''}
         </div>
@@ -194,7 +194,7 @@ function modern(data, ac, sv) {
       <div class="space-y-1">
         ${data.project.map(proj => `
         <div class="project-item relative pl-6 border-l border-gray-200" style="border-left-color:${esc(ac)}">
-          <h3 class="text-[11pt] font-medium text-gray-900">${esc(proj.name)}</h3>
+          <h3 class="text-[11pt] font-medium text-gray-900">${esc(proj.title || proj.name)}</h3>
           ${proj.description ? `<div class="text-[11pt] text-gray-700 leading-snug mt-1 quill-content">${proj.description}</div>` : ''}
         </div>`).join('')}
       </div>
@@ -207,7 +207,7 @@ function modern(data, ac, sv) {
         <div class="space-y-1.5">
           ${data.education.map(edu => `
           <div class="education-item">
-            <h3 class="text-[11pt] font-semibold text-gray-900">${esc(edu.degree)}${edu.field ? ` in ${esc(edu.field)}` : ''}</h3>
+            <h3 class="text-[11pt] font-semibold text-gray-900">${esc(edu.degree)}${edu.field_of_study || edu.field ? ` in ${esc(edu.field_of_study || edu.field)}` : ''}</h3>
             <p class="text-[11pt]" style="color:${esc(ac)}">${esc(edu.institution)}</p>
             <div class="flex justify-between items-center text-[10pt] text-gray-600">
               <span>${esc(fmt(edu.graduation_date))}</span>
@@ -300,7 +300,7 @@ function minimal(data, ac, sv) {
     <div class="space-y-1">
       ${data.project.map(proj => `
       <div class="project-item">
-        <h3 class="text-[11pt] font-medium">${esc(proj.name)}</h3>
+        <h3 class="text-[11pt] font-medium">${esc(proj.title || proj.name)}</h3>
         ${proj.description ? `<div class="text-[11pt] text-gray-600 quill-content">${proj.description}</div>` : ''}
       </div>`).join('')}
     </div>
@@ -313,7 +313,7 @@ function minimal(data, ac, sv) {
       ${data.education.map(edu => `
       <div class="education-item flex justify-between items-baseline">
         <div>
-          <h3 class="text-[11pt] font-medium">${esc(edu.degree)}${edu.field ? ` in ${esc(edu.field)}` : ''}</h3>
+          <h3 class="text-[11pt] font-medium">${esc(edu.degree)}${edu.field_of_study || edu.field ? ` in ${esc(edu.field_of_study || edu.field)}` : ''}</h3>
           <p class="text-[11pt] text-gray-600">${esc(edu.institution)}</p>
           ${edu.gpa ? `<p class="text-[11pt] text-gray-500">GPA: ${esc(edu.gpa)}</p>` : ''}
         </div>
@@ -434,7 +434,7 @@ function minimalImage(data, ac, sv) {
         <div class="space-y-1">
           ${data.project.map(proj => `
           <div class="project-item">
-            <h3 class="text-[11pt] font-medium text-zinc-800">${esc(proj.name)}</h3>
+            <h3 class="text-[11pt] font-medium text-zinc-800">${esc(proj.title || proj.name)}</h3>
             ${proj.type ? `<p class="text-[11pt]" style="color:${esc(ac)}">${esc(proj.type)}</p>` : ''}
             ${proj.description ? `<div class="text-[11pt] text-zinc-700 leading-snug quill-content">${proj.description}</div>` : ''}
           </div>`).join('')}
@@ -562,7 +562,7 @@ function compact(data, ac, sv) {
         <div class="space-y-1">
           ${data.project.map(proj => `
           <div class="project-item">
-            <h3 class="text-[11pt] font-semibold text-gray-900 mb-0.5">${esc(proj.name)}</h3>
+            <h3 class="text-[11pt] font-semibold text-gray-900 mb-0.5">${esc(proj.title || proj.name)}</h3>
             ${proj.description ? `<div class="text-[11pt] text-gray-700 leading-snug quill-content">${proj.description}</div>` : ''}
           </div>`).join('')}
         </div>

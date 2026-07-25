@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
 import {
   View, Text, TouchableOpacity, ScrollView, TextInput,
-  ActivityIndicator, Modal, Share, KeyboardAvoidingView, Platform
+  ActivityIndicator, Modal, Share, KeyboardAvoidingView,
+  Platform, StyleSheet
 } from 'react-native'
 import * as Print from 'expo-print'
 import * as FileSystem from 'expo-file-system'
@@ -14,7 +15,8 @@ import {
   ArrowLeft, User, Briefcase, GraduationCap, FolderOpen,
   Wrench, Award, Trophy, Eye, EyeOff, Palette, Settings,
   Share2, Sparkles, Globe, Lock, X, FileText, CheckCircle,
-  AlertCircle, Clock, MapPin, Download
+  AlertCircle, Clock, MapPin, Download, MoreHorizontal,
+  LayoutDashboard
 } from 'lucide-react-native'
 import api, { API_BASE_URL } from '@configs/api'
 import generateResumeHTML from '@utils/generateResumeHTML'
@@ -30,7 +32,6 @@ import ProfessionalSummaryForm from '@components/forms/ProfessionalSummaryForm'
 import TemplateSelector from '@components/ui/TemplateSelector'
 import ColorPicker from '@components/ui/ColorPicker'
 
-// section key → sectionVisibility key (null = always visible)
 const VISIBILITY_KEY = {
   personal: null,
   summary: 'summary',
@@ -53,6 +54,25 @@ const SECTIONS = [
   { key: 'achievements', label: 'Awards',      icon: Trophy },
 ]
 
+const AI_SECTION_CHIPS = [
+  { key: 'all',          label: 'Whole resume' },
+  { key: 'summary',      label: 'Summary' },
+  { key: 'experience',   label: 'Experience' },
+  { key: 'projects',     label: 'Projects' },
+  { key: 'skills',       label: 'Skills' },
+  { key: 'education',    label: 'Education' },
+  { key: 'certs',        label: 'Certs' },
+  { key: 'achievements', label: 'Awards' },
+]
+
+const AI_QUICK_PROMPTS = [
+  'Tighten Experience bullets to one line each',
+  'Rewrite Summary in confident first person',
+  'Tailor whole resume to a pasted job description',
+  'Add measurable impact / metrics to bullets',
+  'Make tone more senior / leadership-oriented',
+]
+
 const DEFAULT_VISIBILITY = {
   summary: true, experience: true, education: true,
   projects: true, skills: true, certifications: true, achievements: true,
@@ -72,13 +92,14 @@ export default function ResumeBuilder() {
   const [previewVisible, setPreviewVisible] = useState(false)
   const [templatePickerVisible, setTemplatePickerVisible] = useState(false)
   const [colorPickerVisible, setColorPickerVisible] = useState(false)
-  const [aiPromptVisible, setAiPromptVisible] = useState(false)
+  const [aiSheetOpen, setAiSheetOpen] = useState(false)
+  const [overflowVisible, setOverflowVisible] = useState(false)
   const [jobReqVisible, setJobReqVisible] = useState(false)
-  const [fabOpen, setFabOpen] = useState(false)
 
-  // AI Prompt state
+  // AI state
   const [aiPrompt, setAiPrompt] = useState('')
   const [aiLoading, setAiLoading] = useState(false)
+  const [aiTargetSection, setAiTargetSection] = useState('all')
 
   // Job Requirements state
   const [jobReqLoading, setJobReqLoading] = useState(false)
@@ -129,7 +150,7 @@ export default function ResumeBuilder() {
       })
       setAutoSaveStatus('saved')
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
-      setTimeout(() => setAutoSaveStatus(''), 2000)
+      setTimeout(() => setAutoSaveStatus(''), 3000)
     } catch {
       setAutoSaveStatus('')
     }
@@ -159,6 +180,7 @@ export default function ResumeBuilder() {
   // ─── Public / private ──────────────────────────────────────────────────────
   const togglePublic = async () => {
     Haptics.selectionAsync()
+    setOverflowVisible(false)
     try {
       const newPublic = !resumeData.public
       const formData = new FormData()
@@ -176,12 +198,13 @@ export default function ResumeBuilder() {
 
   // ─── Share ─────────────────────────────────────────────────────────────────
   const handleShare = async () => {
+    setOverflowVisible(false)
     try {
       await Share.share({ url: `${API_BASE_URL}/view/${resumeId}` })
     } catch {}
   }
 
-  // ─── PDF Download ────────────────────────────────────────────────────────
+  // ─── PDF Download ──────────────────────────────────────────────────────────
   const downloadPDF = async () => {
     if (downloadingPdf) return
     setDownloadingPdf(true)
@@ -198,9 +221,7 @@ export default function ResumeBuilder() {
           encoding: FileSystem.EncodingType.Base64,
         })
         const savedUri = await FileSystem.StorageAccessFramework.createFileAsync(
-          permissions.directoryUri,
-          fileName,
-          'application/pdf'
+          permissions.directoryUri, fileName, 'application/pdf'
         )
         await FileSystem.writeAsStringAsync(savedUri, base64, {
           encoding: FileSystem.EncodingType.Base64,
@@ -220,17 +241,20 @@ export default function ResumeBuilder() {
     }
   }
 
-  // ─── AI Custom Prompt ──────────────────────────────────────────────────────
+  // ─── AI Prompt ─────────────────────────────────────────────────────────────
   const handleAiPrompt = async () => {
     if (!aiPrompt.trim()) {
       Toast.show({ type: 'error', text1: 'Enter a prompt first' })
       return
     }
     setAiLoading(true)
+    const scopedPrompt = aiTargetSection !== 'all'
+      ? `[Focus on ${aiTargetSection} section] ${aiPrompt}`
+      : aiPrompt
     try {
       const { data } = await api.post(
         '/api/ai/custom-prompt',
-        { userPrompt: aiPrompt, currentResumeData: resumeData },
+        { userPrompt: scopedPrompt, currentResumeData: resumeData },
         { headers: { Authorization: token } }
       )
       if (data.supported === false) {
@@ -240,12 +264,17 @@ export default function ResumeBuilder() {
       setResumeData(prev => ({ ...prev, ...data.generatedData }))
       Toast.show({ type: 'success', text1: 'Resume updated!' })
       setAiPrompt('')
-      setAiPromptVisible(false)
+      setAiSheetOpen(false)
     } catch (error) {
       Toast.show({ type: 'error', text1: error?.response?.data?.message || 'AI generation failed' })
     } finally {
       setAiLoading(false)
     }
+  }
+
+  const openAiSheet = () => {
+    setAiTargetSection(activeSection === 'personal' ? 'all' : activeSection)
+    setAiSheetOpen(true)
   }
 
   // ─── Job Requirements ──────────────────────────────────────────────────────
@@ -272,7 +301,7 @@ export default function ResumeBuilder() {
   }
 
   const openJobReq = () => {
-    setFabOpen(false)
+    setOverflowVisible(false)
     setJobReqVisible(true)
     if (!jobRequirements) extractJobRequirements()
   }
@@ -294,176 +323,123 @@ export default function ResumeBuilder() {
     }
   }
 
+  const activeSectionLabel = SECTIONS.find(s => s.key === activeSection)?.label || ''
+
   if (loading) {
     return (
-      <View className="flex-1 items-center justify-center bg-white">
-        <ActivityIndicator size="large" color="#4f46e5" />
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff' }}>
+        <ActivityIndicator size="large" color="#6d28d9" />
       </View>
     )
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-gray-50">
+    <SafeAreaView style={{ flex: 1, backgroundColor: '#fff' }}>
 
       {/* ── Header ── */}
-      <View className="flex-row items-center px-4 py-3 bg-white border-b border-gray-100">
-        <TouchableOpacity onPress={() => router.back()} className="mr-3">
+      <View style={s.header}>
+        <TouchableOpacity style={s.iconBtn} onPress={() => router.back()}>
           <ArrowLeft color="#374151" size={22} />
         </TouchableOpacity>
-        <View className="flex-1">
-          <Text className="font-semibold text-gray-900 text-base" numberOfLines={1}>
+
+        <View style={s.titleWrap}>
+          <Text style={s.titleText} numberOfLines={2}>
             {resumeData?.title || 'Resume Builder'}
           </Text>
-          {autoSaveStatus !== '' && (
-            <Text className="text-xs text-gray-400">
-              {autoSaveStatus === 'saving' ? 'Saving...' : 'Saved ✓'}
-            </Text>
-          )}
+          <View style={s.savedRow}>
+            {autoSaveStatus === 'saving' ? (
+              <Text style={s.savingText}>Saving...</Text>
+            ) : (
+              <>
+                <View style={s.greenDot} />
+                <Text style={s.savedText}>
+                  {autoSaveStatus === 'saved' ? 'Saved just now' : 'Saved'}
+                </Text>
+              </>
+            )}
+          </View>
         </View>
-        <View className="flex-row items-center gap-3">
-          <TouchableOpacity onPress={togglePublic}>
-            {resumeData?.public
-              ? <Globe color="#10b981" size={20} />
-              : <Lock color="#9ca3af" size={20} />
-            }
-          </TouchableOpacity>
-          <TouchableOpacity onPress={handleShare}>
-            <Share2 color="#6b7280" size={20} />
-          </TouchableOpacity>
-          <TouchableOpacity onPress={() => setColorPickerVisible(true)}>
-            <Palette color="#6b7280" size={20} />
-          </TouchableOpacity>
-          <TouchableOpacity onPress={() => setTemplatePickerVisible(true)}>
-            <Settings color="#6b7280" size={20} />
-          </TouchableOpacity>
-          <TouchableOpacity
-            className="rounded-lg px-3 py-1.5 flex-row items-center gap-1"
-            style={{ backgroundColor: '#f59e0b' }}
-            onPress={() => setPreviewVisible(true)}
-          >
-            <Eye color="#fff" size={16} />
-            <Text className="text-white text-sm font-medium">Preview</Text>
-          </TouchableOpacity>
-        </View>
+
+        <TouchableOpacity style={s.aiBtn} onPress={openAiSheet}>
+          <Sparkles color="#6d28d9" size={18} />
+        </TouchableOpacity>
+
+        <TouchableOpacity style={s.iconBtn} onPress={() => setOverflowVisible(true)}>
+          <MoreHorizontal color="#374151" size={22} />
+        </TouchableOpacity>
+
+        <TouchableOpacity style={s.previewBtn} onPress={() => setPreviewVisible(true)}>
+          <Eye color="#fff" size={14} />
+          <Text style={s.previewBtnText}>Preview</Text>
+        </TouchableOpacity>
       </View>
 
-      {/* ── Section tabs ── */}
-      <View className="bg-white border-b border-gray-100">
+      {/* ── Tab bar ── */}
+      <View style={s.tabBarWrap}>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          className="max-h-14"
-          contentContainerStyle={{ paddingHorizontal: 12 }}
+          contentContainerStyle={s.tabBar}
         >
-          {SECTIONS.map(({ key, label, icon: Icon }) => {
+          {SECTIONS.map(({ key, label }) => {
             const active = activeSection === key
-            const visKey = VISIBILITY_KEY[key]
-            const visible = visKey ? resumeData?.sectionVisibility?.[visKey] !== false : true
             return (
               <TouchableOpacity
                 key={key}
                 onPress={() => setActiveSection(key)}
-                className={`flex-row items-center gap-1.5 px-3 py-4 mr-1 border-b-2 ${
-                  active ? 'border-indigo-600' : 'border-transparent'
-                }`}
+                style={[s.tab, active && s.tabActive]}
               >
-                <Icon color={active ? '#4f46e5' : (visible ? '#9ca3af' : '#d1d5db')} size={15} />
-                <Text className={`text-sm font-medium ${active ? 'text-indigo-600' : (visible ? 'text-gray-400' : 'text-gray-200')}`}>
-                  {label}
-                </Text>
+                <Text style={[s.tabText, active && s.tabTextActive]}>{label}</Text>
               </TouchableOpacity>
             )
           })}
         </ScrollView>
+      </View>
 
-        {/* Section visibility toggle bar */}
+      {/* ── Section header ── */}
+      <View style={s.sectionHead}>
+        <Text style={s.sectionTitle}>{activeSectionLabel}</Text>
         {activeSectionVisKey && (
           <TouchableOpacity
+            style={[s.visChip, !activeSectionVisible && s.visChipHidden]}
             onPress={() => toggleSectionVisibility(activeSectionVisKey)}
-            className="flex-row items-center gap-1.5 px-4 py-2 border-t border-gray-50"
           >
             {activeSectionVisible
-              ? <Eye color="#6b7280" size={14} />
-              : <EyeOff color="#9ca3af" size={14} />
+              ? <Eye color="#475569" size={13} />
+              : <EyeOff color="#b91c1c" size={13} />
             }
-            <Text className="text-xs text-gray-500">
-              {activeSectionVisible ? 'Visible on resume — tap to hide' : 'Hidden from resume — tap to show'}
+            <Text style={[s.visChipText, !activeSectionVisible && s.visChipTextHidden]}>
+              {activeSectionVisible ? 'Visible' : 'Hidden'}
             </Text>
           </TouchableOpacity>
         )}
       </View>
 
       {/* ── Form content ── */}
-      <ScrollView className="flex-1" keyboardShouldPersistTaps="handled">
-        <View className="p-4">
+      <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
+        <View style={{ paddingHorizontal: 18, paddingBottom: 80 }}>
           {renderForm()}
         </View>
       </ScrollView>
 
-      {/* ── FAB (AI actions) ── */}
-      <View style={{ position: 'absolute', bottom: insets.bottom + 16, right: 16, zIndex: 30 }}>
-        {fabOpen && (
-          <>
-            <TouchableOpacity
-              className="absolute inset-0 w-screen h-screen"
-              style={{ position: 'absolute', top: -9999, left: -9999, right: -9999, bottom: -9999 }}
-              onPress={() => setFabOpen(false)}
-            />
-            <View className="absolute bottom-14 right-0 gap-3" style={{ alignItems: 'flex-end' }}>
-              <TouchableOpacity
-                onPress={() => { setFabOpen(false); setAiPromptVisible(true) }}
-                className="flex-row items-center gap-3 bg-white rounded-full pl-4 pr-5 py-3 shadow-lg"
-              >
-                <View className="bg-purple-100 rounded-full p-2">
-                  <Sparkles color="#9333ea" size={16} />
-                </View>
-                <Text className="text-sm font-medium text-gray-700">AI Prompt</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={openJobReq}
-                className="flex-row items-center gap-3 bg-white rounded-full pl-4 pr-5 py-3 shadow-lg"
-              >
-                <View className="bg-blue-100 rounded-full p-2">
-                  <Briefcase color="#2563eb" size={16} />
-                </View>
-                <Text className="text-sm font-medium text-gray-700">Job Needs</Text>
-              </TouchableOpacity>
-            </View>
-          </>
-        )}
-
-        <TouchableOpacity
-          onPress={() => setFabOpen(o => !o)}
-          className="rounded-full p-4 shadow-xl"
-          style={{ backgroundColor: fabOpen ? '#7c3aed' : '#8b5cf6' }}
-        >
-          {fabOpen
-            ? <X color="#fff" size={22} />
-            : <Sparkles color="#fff" size={22} />
-          }
-        </TouchableOpacity>
-      </View>
-
       {/* ── Preview Modal ── */}
       <Modal visible={previewVisible} animationType="slide" onRequestClose={() => setPreviewVisible(false)}>
-        <SafeAreaView className="flex-1 bg-white">
-          <View className="flex-row items-center px-4 py-3 border-b border-gray-100">
-            <TouchableOpacity onPress={() => setPreviewVisible(false)} className="mr-3">
+        <SafeAreaView style={{ flex: 1, backgroundColor: '#fff' }}>
+          <View style={s.modalHeader}>
+            <TouchableOpacity style={s.iconBtn} onPress={() => setPreviewVisible(false)}>
               <ArrowLeft color="#374151" size={22} />
             </TouchableOpacity>
-            <Text className="flex-1 font-semibold text-gray-900">Preview</Text>
+            <Text style={s.modalHeaderTitle}>Preview</Text>
             <TouchableOpacity
               onPress={downloadPDF}
               disabled={downloadingPdf}
-              className="flex-row items-center gap-1.5 rounded-lg px-3 py-1.5"
-              style={{ backgroundColor: downloadingPdf ? '#d1d5db' : '#f59e0b' }}
+              style={[s.previewBtn, downloadingPdf && { backgroundColor: '#d1d5db' }]}
             >
               {downloadingPdf
                 ? <ActivityIndicator color="#fff" size="small" />
                 : <Download color="#fff" size={16} />
               }
-              <Text className="text-white text-sm font-semibold">
+              <Text style={s.previewBtnText}>
                 {downloadingPdf ? 'Generating...' : 'Download PDF'}
               </Text>
             </TouchableOpacity>
@@ -490,192 +466,258 @@ export default function ResumeBuilder() {
         />
       </Modal>
 
-      {/* ── AI Custom Prompt Modal ── */}
-      <Modal visible={aiPromptVisible} animationType="slide" onRequestClose={() => setAiPromptVisible(false)}>
-        <SafeAreaView className="flex-1 bg-white">
-          <KeyboardAvoidingView
-            className="flex-1"
-            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          >
-            {/* Header */}
-            <View className="flex-row items-center px-4 py-3 border-b border-gray-100">
-              <View className="w-8 h-8 rounded-full bg-purple-100 items-center justify-center mr-3">
-                <Sparkles color="#9333ea" size={16} />
+      {/* ── AI Bottom Sheet ── */}
+      <Modal
+        visible={aiSheetOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => !aiLoading && setAiSheetOpen(false)}
+      >
+        <TouchableOpacity
+          style={s.sheetScrim}
+          activeOpacity={1}
+          onPress={() => !aiLoading && setAiSheetOpen(false)}
+        />
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={s.sheetKbWrapper}
+        >
+          <View style={s.sheet}>
+            {/* Grabber */}
+            <View style={s.sheetGrabber} />
+
+            {/* Title */}
+            <View style={s.sheetTitleRow}>
+              <View style={s.sheetIcon}>
+                <Sparkles color="#6d28d9" size={16} />
               </View>
-              <Text className="flex-1 font-bold text-gray-900 text-base">AI Custom Prompt</Text>
-              <TouchableOpacity onPress={() => setAiPromptVisible(false)} disabled={aiLoading}>
-                <X color="#9ca3af" size={22} />
-              </TouchableOpacity>
+              <Text style={s.sheetTitleText}>AI assistant</Text>
             </View>
 
-            <ScrollView className="flex-1 p-4" keyboardShouldPersistTaps="handled">
-              <Text className="text-sm text-gray-600 mb-1">
-                Describe what you want to add or modify in your resume.
-              </Text>
-              <Text className="text-xs text-gray-400 mb-4">
-                Examples:{'\n'}
-                • "Add a project about building a mobile app"{'\n'}
-                • "Improve the description of my first experience"{'\n'}
-                • "Add AWS certification completed in 2024"
-              </Text>
+            <Text style={s.sheetSub}>
+              Tell the AI what to change. Pick a section first — leave blank to apply across the whole resume.
+            </Text>
 
-              <Text className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Your Prompt</Text>
-              <TextInput
-                className="bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-base text-gray-900 mb-4"
-                placeholder="e.g., Add a project about an e-commerce website..."
-                value={aiPrompt}
-                onChangeText={setAiPrompt}
-                multiline
-                numberOfLines={6}
-                textAlignVertical="top"
-                editable={!aiLoading}
-                style={{ minHeight: 120 }}
-              />
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              {/* Apply to */}
+              <Text style={s.sheetLabel}>Apply to</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={{ marginTop: 8, marginBottom: 14 }}
+                contentContainerStyle={{ gap: 8, flexDirection: 'row' }}
+              >
+                {AI_SECTION_CHIPS.map(({ key, label }) => {
+                  const active = aiTargetSection === key
+                  return (
+                    <TouchableOpacity
+                      key={key}
+                      style={[s.chip, active && s.chipActive]}
+                      onPress={() => setAiTargetSection(key)}
+                    >
+                      <Text style={[s.chipText, active && s.chipTextActive]}>{label}</Text>
+                    </TouchableOpacity>
+                  )
+                })}
+              </ScrollView>
 
-              <View className="bg-blue-50 border border-blue-100 rounded-xl p-3 mb-6">
-                <Text className="text-xs text-blue-700">
-                  <Text className="font-semibold">Tip:</Text> AI analyzes your current resume and generates accurate content based on your request.
-                </Text>
+              {/* Prompt */}
+              <Text style={s.sheetLabel}>What should change?</Text>
+              <View style={s.promptBox}>
+                <TextInput
+                  style={s.promptInput}
+                  value={aiPrompt}
+                  onChangeText={setAiPrompt}
+                  placeholder={'Try: "use stronger verbs", "match this job description"\u2026'}
+                  placeholderTextColor="#6b7280"
+                  multiline
+                  editable={!aiLoading}
+                  textAlignVertical="top"
+                />
+              </View>
+
+              {/* Quick prompts */}
+              <Text style={[s.sheetLabel, { marginTop: 14 }]}>Quick prompts</Text>
+              <View style={{ gap: 8, marginTop: 8, marginBottom: 16 }}>
+                {AI_QUICK_PROMPTS.map((prompt, i) => (
+                  <TouchableOpacity
+                    key={i}
+                    style={s.suggCard}
+                    onPress={() => setAiPrompt(prompt)}
+                  >
+                    <View style={s.suggSpark}>
+                      <Sparkles color="#6d28d9" size={12} />
+                    </View>
+                    <Text style={s.suggText}>{prompt}</Text>
+                  </TouchableOpacity>
+                ))}
               </View>
             </ScrollView>
 
-            <View className="px-4 pb-4 flex-row gap-3">
-              <TouchableOpacity
-                onPress={() => setAiPromptVisible(false)}
-                className="flex-1 border border-gray-200 rounded-xl py-3.5 items-center"
-                disabled={aiLoading}
-              >
-                <Text className="text-gray-600 font-medium">Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={handleAiPrompt}
-                disabled={aiLoading || !aiPrompt.trim()}
-                className="flex-1 rounded-xl py-3.5 items-center flex-row justify-center gap-2"
-                style={{ backgroundColor: (aiLoading || !aiPrompt.trim()) ? '#d8b4fe' : '#9333ea' }}
-              >
-                {aiLoading
-                  ? <ActivityIndicator color="#fff" size="small" />
-                  : <Sparkles color="#fff" size={16} />
-                }
-                <Text className="text-white font-bold">
-                  {aiLoading ? 'Generating...' : 'Generate'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </KeyboardAvoidingView>
-        </SafeAreaView>
+            {/* Generate button */}
+            <TouchableOpacity
+              style={[s.generateBtn, (aiLoading || !aiPrompt.trim()) && { backgroundColor: '#a78bfa' }]}
+              onPress={handleAiPrompt}
+              disabled={aiLoading || !aiPrompt.trim()}
+            >
+              {aiLoading
+                ? <ActivityIndicator color="#fff" size="small" />
+                : <Sparkles color="#fff" size={16} />
+              }
+              <Text style={s.generateBtnText}>
+                {aiLoading ? 'Generating...' : 'Generate'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* ── Overflow menu ── */}
+      <Modal
+        visible={overflowVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setOverflowVisible(false)}
+      >
+        <TouchableOpacity
+          style={s.sheetScrim}
+          activeOpacity={1}
+          onPress={() => setOverflowVisible(false)}
+        />
+        <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
+          <View style={s.sheetGrabber} />
+          <Text style={s.overflowTitle}>More options</Text>
+
+          <OverflowItem
+            icon={resumeData?.public ? Globe : Lock}
+            iconColor={resumeData?.public ? '#10b981' : '#64748b'}
+            label={resumeData?.public ? 'Make private' : 'Make public'}
+            onPress={togglePublic}
+          />
+          <OverflowItem
+            icon={Share2}
+            iconColor="#0284c7"
+            label="Share resume link"
+            onPress={handleShare}
+          />
+          <OverflowItem
+            icon={Palette}
+            iconColor="#9333ea"
+            label="Accent color"
+            onPress={() => { setOverflowVisible(false); setColorPickerVisible(true) }}
+          />
+          <OverflowItem
+            icon={Settings}
+            iconColor="#374151"
+            label="Change template"
+            onPress={() => { setOverflowVisible(false); setTemplatePickerVisible(true) }}
+          />
+          <OverflowItem
+            icon={Briefcase}
+            iconColor="#2563eb"
+            label="Job requirements"
+            onPress={openJobReq}
+          />
+          <OverflowItem
+            icon={LayoutDashboard}
+            iconColor="#374151"
+            label="Back to Dashboard"
+            onPress={() => { setOverflowVisible(false); router.back() }}
+          />
+        </View>
       </Modal>
 
       {/* ── Job Requirements Modal ── */}
       <Modal visible={jobReqVisible} animationType="slide" onRequestClose={() => setJobReqVisible(false)}>
-        <SafeAreaView className="flex-1 bg-white">
-          {/* Header */}
-          <View className="flex-row items-center px-4 py-4 bg-blue-600">
-            <AlertCircle color="#fff" size={22} className="mr-3" />
-            <View className="flex-1 ml-3">
-              <Text className="font-bold text-white text-base">Job Requirements Checklist</Text>
-              <Text className="text-blue-100 text-xs mt-0.5">Key details to address in your resume</Text>
+        <SafeAreaView style={{ flex: 1, backgroundColor: '#fff' }}>
+          <View style={[s.modalHeader, { backgroundColor: '#2563eb', borderBottomWidth: 0 }]}>
+            <AlertCircle color="#fff" size={22} />
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              <Text style={{ fontWeight: '700', color: '#fff', fontSize: 16 }}>Job Requirements</Text>
+              <Text style={{ color: '#bfdbfe', fontSize: 12, marginTop: 1 }}>Key details to address in your resume</Text>
             </View>
             <TouchableOpacity onPress={() => setJobReqVisible(false)}>
               <X color="#fff" size={22} />
             </TouchableOpacity>
           </View>
 
-          <ScrollView className="flex-1 p-4">
+          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16 }}>
             {!resumeData?.job_description?.trim() ? (
-              <View className="items-center py-16">
+              <View style={{ alignItems: 'center', paddingVertical: 64 }}>
                 <FileText color="#d1d5db" size={48} />
-                <Text className="text-gray-500 text-base mt-4">No Job Description</Text>
-                <Text className="text-gray-400 text-sm mt-1 text-center px-8">
+                <Text style={{ color: '#6b7280', fontSize: 16, marginTop: 16 }}>No Job Description</Text>
+                <Text style={{ color: '#9ca3af', fontSize: 14, marginTop: 4, textAlign: 'center', paddingHorizontal: 32 }}>
                   Tailor your resume from the Dashboard to attach a job description.
                 </Text>
               </View>
             ) : jobReqLoading ? (
-              <View className="items-center py-16">
+              <View style={{ alignItems: 'center', paddingVertical: 64 }}>
                 <ActivityIndicator size="large" color="#2563eb" />
-                <Text className="text-gray-600 text-base mt-4">Analyzing Job Description...</Text>
-                <Text className="text-gray-400 text-sm mt-1">AI is extracting key requirements</Text>
+                <Text style={{ color: '#374151', fontSize: 16, marginTop: 16 }}>Analyzing Job Description...</Text>
+                <Text style={{ color: '#9ca3af', fontSize: 14, marginTop: 4 }}>AI is extracting key requirements</Text>
               </View>
             ) : jobRequirements ? (
-              <View className="gap-4">
+              <View style={{ gap: 16 }}>
                 <TouchableOpacity
+                  style={{ alignSelf: 'flex-end', flexDirection: 'row', alignItems: 'center', gap: 4 }}
                   onPress={extractJobRequirements}
-                  className="self-end flex-row items-center gap-1"
                 >
                   <Sparkles color="#2563eb" size={14} />
-                  <Text className="text-blue-600 text-sm">Re-analyze JD</Text>
+                  <Text style={{ color: '#2563eb', fontSize: 14 }}>Re-analyze JD</Text>
                 </TouchableOpacity>
 
                 {jobRequirements.workplaceLocation && (
-                  <JobReqItem
-                    icon={MapPin} color="green" title="Location & Work Type"
+                  <JobReqItem icon={MapPin} color="green" title="Location & Work Type"
                     content={jobRequirements.workplaceLocation}
                     itemKey="location" checked={checkedItems.location}
-                    onCheck={k => setCheckedItems(p => ({ ...p, [k]: !p[k] }))}
-                  />
+                    onCheck={k => setCheckedItems(p => ({ ...p, [k]: !p[k] }))} />
                 )}
                 {jobRequirements.requiredSkills && (
-                  <JobReqItem
-                    icon={CheckCircle} color="blue" title="Required Skills"
+                  <JobReqItem icon={CheckCircle} color="blue" title="Required Skills"
                     content={jobRequirements.requiredSkills} isList
                     itemKey="skills" checked={checkedItems.skills}
-                    onCheck={k => setCheckedItems(p => ({ ...p, [k]: !p[k] }))}
-                  />
+                    onCheck={k => setCheckedItems(p => ({ ...p, [k]: !p[k] }))} />
                 )}
                 {jobRequirements.requiredCertifications && (
-                  <JobReqItem
-                    icon={Award} color="purple" title="Required Certifications"
+                  <JobReqItem icon={Award} color="purple" title="Required Certifications"
                     content={jobRequirements.requiredCertifications} isList
                     itemKey="certifications" checked={checkedItems.certifications}
-                    onCheck={k => setCheckedItems(p => ({ ...p, [k]: !p[k] }))}
-                  />
+                    onCheck={k => setCheckedItems(p => ({ ...p, [k]: !p[k] }))} />
                 )}
                 {jobRequirements.experience && (
-                  <JobReqItem
-                    icon={Clock} color="orange" title="Experience Required"
+                  <JobReqItem icon={Clock} color="orange" title="Experience Required"
                     content={jobRequirements.experience}
                     itemKey="experience" checked={checkedItems.experience}
-                    onCheck={k => setCheckedItems(p => ({ ...p, [k]: !p[k] }))}
-                  />
+                    onCheck={k => setCheckedItems(p => ({ ...p, [k]: !p[k] }))} />
                 )}
                 {jobRequirements.education && (
-                  <JobReqItem
-                    icon={GraduationCap} color="indigo" title="Education Required"
+                  <JobReqItem icon={GraduationCap} color="indigo" title="Education Required"
                     content={jobRequirements.education}
                     itemKey="education" checked={checkedItems.education}
-                    onCheck={k => setCheckedItems(p => ({ ...p, [k]: !p[k] }))}
-                  />
+                    onCheck={k => setCheckedItems(p => ({ ...p, [k]: !p[k] }))} />
                 )}
                 {jobRequirements.additionalRequirements && (
-                  <View className="bg-red-50 border-l-4 border-red-400 rounded-xl p-4">
-                    <View className="flex-row items-start gap-3">
+                  <View style={{ backgroundColor: '#fef2f2', borderLeftWidth: 4, borderLeftColor: '#ef4444', borderRadius: 12, padding: 16 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
                       <AlertCircle color="#dc2626" size={20} />
-                      <View className="flex-1">
-                        <Text className="font-semibold text-red-900 mb-1">Other Important Requirements</Text>
-                        <Text className="text-red-800 text-sm">{jobRequirements.additionalRequirements}</Text>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontWeight: '600', color: '#7f1d1d', marginBottom: 4 }}>Other Important Requirements</Text>
+                        <Text style={{ color: '#991b1b', fontSize: 14 }}>{jobRequirements.additionalRequirements}</Text>
                       </View>
                     </View>
                   </View>
                 )}
-
-                <View className="bg-blue-50 border border-blue-100 rounded-xl p-4 mt-2 mb-8">
-                  <View className="flex-row items-start gap-2">
-                    <Sparkles color="#2563eb" size={16} />
-                    <Text className="text-blue-700 text-xs flex-1">
-                      <Text className="font-semibold">Tip:</Text> Check off items as you address them in your resume before applying.
-                    </Text>
-                  </View>
-                </View>
+                <View style={{ marginBottom: 32 }} />
               </View>
             ) : (
-              <View className="items-center py-16">
+              <View style={{ alignItems: 'center', paddingVertical: 64 }}>
                 <AlertCircle color="#d1d5db" size={48} />
-                <Text className="text-gray-500 text-base mt-4">Failed to extract requirements</Text>
+                <Text style={{ color: '#6b7280', fontSize: 16, marginTop: 16 }}>Failed to extract requirements</Text>
                 <TouchableOpacity
+                  style={{ marginTop: 16, backgroundColor: '#2563eb', borderRadius: 12, paddingHorizontal: 24, paddingVertical: 12 }}
                   onPress={extractJobRequirements}
-                  className="mt-4 bg-blue-600 rounded-xl px-6 py-3"
                 >
-                  <Text className="text-white font-semibold">Try Again</Text>
+                  <Text style={{ color: '#fff', fontWeight: '600' }}>Try Again</Text>
                 </TouchableOpacity>
               </View>
             )}
@@ -687,8 +729,20 @@ export default function ResumeBuilder() {
   )
 }
 
+// ─── Overflow menu item ───────────────────────────────────────────────────────
+function OverflowItem({ icon: Icon, iconColor, label, onPress }) {
+  return (
+    <TouchableOpacity style={s.overflowItem} onPress={onPress} activeOpacity={0.7}>
+      <View style={[s.overflowIconWrap, { backgroundColor: iconColor + '18' }]}>
+        <Icon color={iconColor} size={18} />
+      </View>
+      <Text style={s.overflowItemLabel}>{label}</Text>
+    </TouchableOpacity>
+  )
+}
+
 // ─── Job Requirement Item ─────────────────────────────────────────────────────
-const COLOR = {
+const JR_COLOR = {
   blue:   { bg: '#eff6ff', border: '#93c5fd', text: '#1e40af', icon: '#2563eb' },
   green:  { bg: '#f0fdf4', border: '#86efac', text: '#166534', icon: '#16a34a' },
   purple: { bg: '#faf5ff', border: '#d8b4fe', text: '#581c87', icon: '#9333ea' },
@@ -697,42 +751,246 @@ const COLOR = {
 }
 
 function JobReqItem({ icon: Icon, color, title, content, isList, itemKey, checked, onCheck }) {
-  const c = COLOR[color]
+  const c = JR_COLOR[color]
   return (
-    <View
-      className="rounded-xl p-4 border-l-4"
-      style={{ backgroundColor: c.bg, borderLeftColor: c.icon }}
-    >
-      <View className="flex-row items-start gap-3">
+    <View style={{ backgroundColor: c.bg, borderLeftWidth: 4, borderLeftColor: c.icon, borderRadius: 12, padding: 16 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
         <Icon color={c.icon} size={20} />
-        <View className="flex-1">
-          <View className="flex-row items-center justify-between mb-2">
-            <Text className="font-semibold" style={{ color: c.text }}>{title}</Text>
+        <View style={{ flex: 1 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+            <Text style={{ fontWeight: '600', color: c.text }}>{title}</Text>
             <TouchableOpacity
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
               onPress={() => onCheck(itemKey)}
-              className="flex-row items-center gap-1.5"
             >
-              <View
-                className="w-5 h-5 rounded border-2 items-center justify-center"
-                style={{ borderColor: checked ? c.icon : '#d1d5db', backgroundColor: checked ? c.icon : '#fff' }}
-              >
-                {checked && <Text className="text-white text-xs font-bold">✓</Text>}
+              <View style={{
+                width: 20, height: 20, borderRadius: 4, borderWidth: 2,
+                alignItems: 'center', justifyContent: 'center',
+                borderColor: checked ? c.icon : '#d1d5db',
+                backgroundColor: checked ? c.icon : '#fff',
+              }}>
+                {checked && <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700' }}>✓</Text>}
               </View>
-              <Text className="text-xs text-gray-500">Covered</Text>
+              <Text style={{ fontSize: 12, color: '#6b7280' }}>Covered</Text>
             </TouchableOpacity>
           </View>
           {isList
             ? content.split('\n').filter(l => l.trim()).map((line, i) => (
-                <Text key={i} className="text-sm mb-0.5" style={{ color: c.text, opacity: checked ? 0.4 : 1 }}>
+                <Text key={i} style={{ fontSize: 14, marginBottom: 2, color: c.text, opacity: checked ? 0.4 : 1 }}>
                   • {line.trim()}
                 </Text>
               ))
-            : <Text className="text-sm" style={{ color: c.text, opacity: checked ? 0.4 : 1 }}>
-                {content}
-              </Text>
+            : <Text style={{ fontSize: 14, color: c.text, opacity: checked ? 0.4 : 1 }}>{content}</Text>
           }
         </View>
       </View>
     </View>
   )
 }
+
+// ─── Styles ───────────────────────────────────────────────────────────────────
+const s = StyleSheet.create({
+  // Header
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingTop: 12,
+    paddingBottom: 12,
+    paddingLeft: 6,
+    paddingRight: 10,
+    backgroundColor: '#fff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#f1f1f3',
+  },
+  iconBtn: {
+    width: 36, height: 36, borderRadius: 10,
+    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'transparent',
+  },
+  aiBtn: {
+    width: 36, height: 36, borderRadius: 10,
+    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: '#f5f3ff',
+  },
+  titleWrap: { flex: 1, minWidth: 0 },
+  titleText: {
+    fontSize: 16, fontWeight: '700', color: '#0f172a', lineHeight: 20,
+  },
+  savedRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
+  greenDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#10b981' },
+  savedText: { fontSize: 11, color: '#10b981', fontWeight: '500' },
+  savingText: { fontSize: 11, color: '#94a3b8', fontWeight: '500' },
+  previewBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    backgroundColor: '#0f172a',
+    borderRadius: 22, paddingVertical: 9, paddingHorizontal: 14,
+    flexShrink: 0,
+  },
+  previewBtnText: { color: '#fff', fontSize: 13.5, fontWeight: '600' },
+
+  // Tab bar
+  tabBarWrap: {
+    backgroundColor: '#fff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#eef0f3',
+  },
+  tabBar: {
+    flexDirection: 'row',
+    gap: 26,
+    paddingHorizontal: 18,
+    paddingTop: 12,
+  },
+  tab: {
+    paddingBottom: 12,
+    borderBottomWidth: 2,
+    borderBottomColor: 'transparent',
+  },
+  tabActive: {
+    borderBottomColor: '#0f172a',
+  },
+  tabText: {
+    fontSize: 14, fontWeight: '500', color: '#94a3b8',
+  },
+  tabTextActive: {
+    fontWeight: '600', color: '#0f172a',
+  },
+
+  // Section header
+  sectionHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingTop: 18,
+    paddingBottom: 6,
+  },
+  sectionTitle: {
+    fontSize: 19, fontWeight: '700', color: '#0f172a', letterSpacing: -0.2,
+  },
+  visChip: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    paddingVertical: 5, paddingHorizontal: 10,
+    borderRadius: 14, backgroundColor: '#f1f5f9',
+  },
+  visChipHidden: { backgroundColor: '#fef2f2' },
+  visChipText: { fontSize: 12, fontWeight: '500', color: '#475569' },
+  visChipTextHidden: { color: '#b91c1c' },
+
+  // Modal header (shared)
+  modalHeader: {
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    paddingHorizontal: 16, paddingVertical: 12,
+    backgroundColor: '#fff',
+    borderBottomWidth: 1, borderBottomColor: '#f1f1f3',
+  },
+  modalHeaderTitle: {
+    flex: 1, fontSize: 16, fontWeight: '600', color: '#0f172a',
+  },
+
+  // Sheet (shared for AI + overflow)
+  sheetScrim: {
+    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+    backgroundColor: 'rgba(15,23,42,0.42)',
+  },
+  sheetKbWrapper: {
+    position: 'absolute', left: 0, right: 0, bottom: 0,
+  },
+  sheet: {
+    backgroundColor: '#fff',
+    borderTopLeftRadius: 22, borderTopRightRadius: 22,
+    paddingHorizontal: 18,
+    paddingBottom: 24,
+    paddingTop: 8,
+    shadowColor: '#0f172a',
+    shadowOffset: { width: 0, height: -10 },
+    shadowOpacity: 0.18,
+    shadowRadius: 30,
+    elevation: 20,
+    maxHeight: '90%',
+  },
+  sheetGrabber: {
+    width: 40, height: 4, borderRadius: 2,
+    backgroundColor: '#e2e8f0',
+    alignSelf: 'center',
+    marginTop: 4, marginBottom: 12,
+  },
+  sheetTitleRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8,
+  },
+  sheetIcon: {
+    width: 30, height: 30, borderRadius: 15,
+    backgroundColor: '#f5f3ff',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  sheetTitleText: { fontSize: 16, fontWeight: '700', color: '#0f172a' },
+  sheetSub: { fontSize: 13, color: '#64748b', lineHeight: 19, marginBottom: 14 },
+  sheetLabel: {
+    fontSize: 11, letterSpacing: 1, textTransform: 'uppercase',
+    color: '#94a3b8', fontWeight: '700',
+  },
+
+  // AI chips
+  chip: {
+    paddingVertical: 7, paddingHorizontal: 12,
+    borderRadius: 999,
+    backgroundColor: '#f1f5f9',
+  },
+  chipActive: { backgroundColor: '#0f172a' },
+  chipText: { fontSize: 13, fontWeight: '500', color: '#475569' },
+  chipTextActive: { color: '#fff' },
+
+  // AI prompt box
+  promptBox: {
+    borderWidth: 1.5, borderColor: '#ddd6fe',
+    borderRadius: 14, padding: 12,
+    backgroundColor: '#faf7ff',
+    minHeight: 64,
+    marginTop: 8,
+  },
+  promptInput: {
+    fontSize: 14, color: '#0f172a', minHeight: 64,
+  },
+
+  // Quick prompt suggestion cards
+  suggCard: {
+    flexDirection: 'row', alignItems: 'center', gap: 10,
+    padding: 10, borderRadius: 12,
+    borderWidth: 1, borderColor: '#eef0f3',
+  },
+  suggSpark: {
+    width: 26, height: 26, borderRadius: 13,
+    backgroundColor: '#f5f3ff',
+    alignItems: 'center', justifyContent: 'center',
+    flexShrink: 0,
+  },
+  suggText: { fontSize: 13, color: '#334155', lineHeight: 18, flex: 1 },
+
+  // Generate button
+  generateBtn: {
+    backgroundColor: '#6d28d9',
+    borderRadius: 14, padding: 14,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    marginTop: 4,
+  },
+  generateBtnText: { color: '#fff', fontSize: 15, fontWeight: '600' },
+
+  // Overflow menu
+  overflowTitle: {
+    fontSize: 13, fontWeight: '600', color: '#94a3b8',
+    textTransform: 'uppercase', letterSpacing: 0.8,
+    marginBottom: 8,
+  },
+  overflowItem: {
+    flexDirection: 'row', alignItems: 'center', gap: 14,
+    paddingVertical: 13,
+    borderBottomWidth: 1, borderBottomColor: '#f1f5f9',
+  },
+  overflowIconWrap: {
+    width: 36, height: 36, borderRadius: 10,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  overflowItemLabel: {
+    fontSize: 15, fontWeight: '500', color: '#0f172a',
+  },
+})

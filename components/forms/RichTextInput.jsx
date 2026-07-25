@@ -11,13 +11,6 @@ const TOOLBAR_ACTIONS = [
   actions.redo,
 ]
 
-/**
- * Rich text editor backed by react-native-pell-rich-editor (WebView-based).
- * Stores and emits HTML strings — compatible with Quill output from the web app.
- *
- * NOTE: `initialContentHTML` is set once on mount. If the parent needs to push
- * a new value (e.g. after AI update), change the `key` prop to force remount.
- */
 export default function RichTextInput({ label, value, onChange, placeholder, minHeight = 140 }) {
   const editorRef = useRef(null)
 
@@ -36,7 +29,6 @@ export default function RichTextInput({ label, value, onChange, placeholder, min
           borderColor: '#e5e7eb',
         }}
       >
-        {/* Toolbar */}
         <RichToolbar
           editor={editorRef}
           actions={TOOLBAR_ACTIONS}
@@ -49,8 +41,6 @@ export default function RichTextInput({ label, value, onChange, placeholder, min
             height: 44,
           }}
         />
-
-        {/* Editor */}
         <RichEditor
           ref={editorRef}
           initialContentHTML={value || ''}
